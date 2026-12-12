@@ -1,0 +1,74 @@
+
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QEVORA — Your Everyday AI</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0b16;color:white;font-family:Arial,sans-serif}
+main{max-width:520px;margin:auto;padding:24px 18px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:45px}
+.logo{font-size:27px;font-weight:bold;letter-spacing:2px}
+.badge{background:#123c32;color:#71edb1;padding:9px 13px;border-radius:25px}
+.hero{text-align:center;margin-bottom:35px}
+.orb{margin:auto auto 20px;width:85px;height:85px;border-radius:50%;background:#304a82;display:grid;place-items:center;font-size:48px;box-shadow:0 0 35px #8055ff66}
+h1{font-size:32px;line-height:1.2}
+.sub{color:#aab2ca}
+.actions{display:grid;gap:13px}
+button{cursor:pointer}
+.action{background:#202d48;color:white;border:0;border-radius:17px;padding:21px;text-align:left;font-size:18px}
+.action span{color:#b7caff;margin-right:13px}
+#page{margin-top:25px}
+.back{background:#29334e;color:white;border:0;padding:12px 18px;border-radius:12px}
+input{width:100%;padding:16px;border-radius:12px;background:#171c30;color:white;border:1px solid #455071;margin-top:15px;font-size:16px}
+footer{text-align:center;color:#777f9a;margin-top:35px;font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="logo">QEVORA</div>
+<div class="badge">✦ AI Assistant</div>
+</header>
+
+<section id="home">
+<div class="hero">
+<div class="orb">✧</div>
+<h1>Bugun sizga qanday yordam beray?</h1>
+<p class="sub">Your day. Your assistant. Your QEVORA.</p>
+</div>
+
+<div class="actions">
+<button class="action" onclick="show('Savol berish')"><span>◉</span> Savol berish　›</button>
+<button class="action" onclick="show('Kun tartibim')"><span>▦</span> Kun tartibim　›</button>
+<button class="action" onclick="show('Tarjima')"><span>文</span> Tarjima　›</button>
+<button class="action" onclick="show('Hisob-kitob')"><span>▣</span> Hisob-kitob　›</button>
+<button class="action" onclick="show('Eslatmalar')"><span>▤</span> Eslatmalar　›</button>
+</div>
+</section>
+
+<section id="page" hidden>
+<button class="back" onclick="goHome()">← Bosh sahifa</button>
+<h2 id="heading"></h2>
+<p class="sub">QEVORA xizmatlari tez orada ishga tushadi.</p>
+<input id="entry" placeholder="Bu yerga yozing...">
+</section>
+
+<footer>QEVORA · YOUR EVERYDAY AI</footer>
+</main>
+
+<script>
+function show(name){
+document.getElementById('home').hidden=true;
+document.getElementById('page').hidden=false;
+document.getElementById('heading').textContent=name;
+}
+function goHome(){
+document.getElementById('home').hidden=false;
+document.getElementById('page').hidden=true;
+}
+</script>
+</body>
+</html>
