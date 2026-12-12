@@ -23,6 +23,8 @@ button{cursor:pointer}
 #page{margin-top:25px}
 .back{background:#29334e;color:white;border:0;padding:12px 18px;border-radius:12px}
 input{width:100%;padding:16px;border-radius:12px;background:#171c30;color:white;border:1px solid #455071;margin-top:15px;font-size:16px}
+.send{width:100%;padding:16px;margin-top:12px;border:0;border-radius:12px;background:#7655e9;color:white;font-size:16px}
+#reply{background:#171c30;padding:15px;border-radius:12px;white-space:pre-wrap;line-height:1.5}
 footer{text-align:center;color:#777f9a;margin-top:35px;font-size:12px}
 </style>
 </head>
@@ -39,7 +41,6 @@ footer{text-align:center;color:#777f9a;margin-top:35px;font-size:12px}
 <h1>Bugun sizga qanday yordam beray?</h1>
 <p class="sub">Your day. Your assistant. Your QEVORA.</p>
 </div>
-
 <div class="actions">
 <button class="action" onclick="show('Savol berish')"><span>◉</span> Savol berish　›</button>
 <button class="action" onclick="show('Kun tartibim')"><span>▦</span> Kun tartibim　›</button>
@@ -52,22 +53,71 @@ footer{text-align:center;color:#777f9a;margin-top:35px;font-size:12px}
 <section id="page" hidden>
 <button class="back" onclick="goHome()">← Bosh sahifa</button>
 <h2 id="heading"></h2>
-<p class="sub">QEVORA xizmatlari tez orada ishga tushadi.</p>
+<p class="sub" id="description">QEVORA yordam berishga tayyor.</p>
 <input id="entry" placeholder="Bu yerga yozing...">
+<button class="send" id="send" onclick="sendMessage()">Yuborish</button>
+<p id="reply" hidden></p>
 </section>
 
 <footer>QEVORA · YOUR EVERYDAY AI</footer>
 </main>
 
 <script>
+const API_URL = "https://qevora-api.onrender.com";
+
 function show(name){
-document.getElementById('home').hidden=true;
-document.getElementById('page').hidden=false;
-document.getElementById('heading').textContent=name;
+ document.getElementById('home').hidden=true;
+ document.getElementById('page').hidden=false;
+ document.getElementById('heading').textContent=name;
+
+ const isChat = name === 'Savol berish';
+ document.getElementById('entry').placeholder =
+   isChat ? 'Savolingizni yozing...' : 'Bu yerga yozing...';
+ document.getElementById('send').hidden = !isChat;
+ document.getElementById('reply').hidden = true;
+ document.getElementById('description').textContent =
+   isChat ? 'QEVORA AI bilan suhbat' : 'Bu xizmat tez orada ishga tushadi.';
 }
+
 function goHome(){
-document.getElementById('home').hidden=false;
-document.getElementById('page').hidden=true;
+ document.getElementById('home').hidden=false;
+ document.getElementById('page').hidden=true;
+}
+
+async function sendMessage(){
+ const input=document.getElementById('entry');
+ const reply=document.getElementById('reply');
+ const button=document.getElementById('send');
+ const message=input.value.trim();
+
+ if(!message){
+  reply.textContent='Iltimos, avval savolingizni yozing.';
+  reply.hidden=false;
+  return;
+ }
+
+ button.disabled=true;
+ button.textContent='Yuborilmoqda...';
+ reply.hidden=false;
+ reply.textContent='QEVORA javob tayyorlamoqda...';
+
+ try{
+  const response=await fetch(API_URL+'/chat',{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({message:message})
+  });
+
+  if(!response.ok) throw new Error('Server xatosi: '+response.status);
+
+  const data=await response.json();
+  reply.textContent=data.reply || 'Javob topilmadi.';
+ }catch(error){
+  reply.textContent='Ulanishda xatolik yuz berdi. Birozdan keyin qayta urinib ko‘ring.';
+ }finally{
+  button.disabled=false;
+  button.textContent='Yuborish';
+ }
 }
 </script>
 </body>
