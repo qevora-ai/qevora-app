@@ -243,82 +243,66 @@ async def ai_reply(message):
 
 async def send_message(chat_id, text):
     if not BOT_TOKEN:
-        return
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
-            await client.post(
-                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
-                json={"chat_id": chat_id, "text": text}
-            )
-    except Exception:
-        log.exception("Telegram xabar yuborish xatosi")
+        log.error("BOT_TOKEN sozlanmagan")
+        return False
 
-async def set_webhook():
-    if not BOT_TOKEN or not WEBHOOK_SECRET:
-        log.warning("Telegram sozlamalari to'liq emas")
-        return
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             response = await client.post(
-                f"https://api.telegram.org/bot{BOT_TOKEN}/setWebhook",
-                json={
-                    "url": WEBHOOK_URL,
-                    "secret_token": WEBHOOK_SECRET
-                }
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                json={"chat_id": chat_id, "text": text}
             )
-            log.info("Webhook javobi: %s", response.text)
-    except Exception:
-        log.exception("Webhook sozlash xatosi")
 
-# ---------------- REMINDER WORKER ----------------
+            response.raise_for_status()
+            data = response.json()
+
+            if not data.get("ok"):
+                log.error("Telegram xatosi: %s", data)
+                return False
+
+            return True
+
+    except Exception:
+        log.exception("Telegram xabar yuborish xatosi")
+        return False
+
+# ---------------- REMINDER WORKER ---------------
 
 async def reminder_worker():
     while True:
         try:
             now = int(time.time())
+
             with db() as conn:
                 rows = conn.execute(
                     """SELECT * FROM reminders
-                    WHERE sent=0 AND due_at<=?""", (now,)
+                    WHERE sent=0 AND due_at<=?""",
+                    (now,)
                 ).fetchall()
 
-                for row in rows:
-                    await send_message(
-                        row["chat_id"],
-                        "🔔 QEVORA ESLATMASI\n\n" + row["body"]
+            for row in rows:
+                success = await send_message(
+                    row["chat_id"],
+                    "🔔 QEVORA ESLATMASI\n\n" + row["body"]
+                )
+
+                if success:
+                    with db() as conn:
+                        conn.execute(
+                            "UPDATE reminders SET sent=1 WHERE id=?",
+                            (row["id"],)
+                        )
+                    log.info("Eslatma yuborildi: %s", row["id"])
+                else:
+                    log.warning(
+                        "Eslatma yuborilmadi, qayta uriniladi: %s",
+                        row["id"]
                     )
-                    conn.execute(
-                        "UPDATE reminders SET sent=1 WHERE id=?",
-                        (row["id"],)
-                    )
+
         except Exception:
             log.exception("Eslatma tekshirish xatosi")
+
         await asyncio.sleep(20)
-
-@asynccontextmanager
-async def lifespan(app):
-    init_db()
-    worker = asyncio.create_task(reminder_worker())
-    await set_webhook()
-    yield
-    worker.cancel()
-    try:
-        await worker
-    except asyncio.CancelledError:
-        pass
-
-app = FastAPI(title="QEVORA API", version="2.0", lifespan=lifespan)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "https://qevora-ai.github.io",
-        "https://qevora-ai.github.io/qevora-app"
-    ],
-    allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["*"],
-)
-
 # ---------------- REQUEST MODELS ----------------
 
 class ChatRequest(BaseModel):
