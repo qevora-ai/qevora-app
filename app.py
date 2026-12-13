@@ -2,27 +2,69 @@
 import os
 import ast
 import operator
-import httpx
+import sqlite3
+import asyncio
+import logging
+import hashlib
+import hmac
+import json
+import time
+from contextlib import asynccontextmanager
+from urllib.parse import parse_qsl
 
+import httpx
 from fastapi import FastAPI, Request, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-app = FastAPI(title="QEVORA API")
+# ---------------- CONFIG ----------------
 
-BOT_TOKEN = os.getenv("BOT_TOKEN")
-WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "")
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
+AI_API_KEY = os.getenv("AI_API_KEY", "")
+AI_API_URL = os.getenv("AI_API_URL", "")
+AI_MODEL = os.getenv("AI_MODEL", "")
 WEBHOOK_URL = "https://qevora-api.onrender.com/telegram/webhook"
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["https://qevora-ai.github.io"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+DB_PATH = os.getenv("DB_PATH", "qevora.db")
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("qevora")
 
-class ChatRequest(BaseModel):
-    message: str
+# ---------------- DATABASE ----------------
+
+def db():
+    conn = sqlite3.connect(DB_PATH, timeout=20)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    with db() as conn:
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            done INTEGER DEFAULT 0,
+            created_at INTEGER NOT NULL
+        )""")
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            body TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        )""")
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS reminders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            chat_id INTEGER NOT NULL,
+            body TEXT NOT NULL,
+            due_at INTEGER NOT NULL,
+            sent INTEGER DEFAULT 0
+        )""")
+
+# ---------------- CALCULATOR ----------------
 
 OPERATORS = {
     ast.Add: operator.add,
@@ -45,15 +87,11 @@ def calculate(node):
     if isinstance(node, ast.BinOp) and type(node.op) in OPERATORS:
         left = calculate(node.left)
         right = calculate(node.right)
-
         if isinstance(node.op, ast.Pow) and abs(right) > 10:
             raise ValueError("Daraja juda katta")
-
         result = OPERATORS[type(node.op)](left, right)
-
         if abs(result) > 10**15:
             raise ValueError("Natija juda katta")
-
         return result
 
     if isinstance(node, ast.UnaryOp) and type(node.op) in OPERATORS:
@@ -64,43 +102,32 @@ def calculate(node):
 def calculator(message):
     try:
         expression = (
-            message.strip()
-            .replace("×", "*")
-            .replace("✖", "*")
-            .replace("÷", "/")
-            .replace("−", "-")
-            .replace("–", "-")
-            .replace(" ", "")
-            .replace(",", ".")
+            message.strip().replace("×", "*").replace("✖", "*")
+            .replace("÷", "/").replace("−", "-").replace("–", "-")
+            .replace(" ", "").replace(",", ".")
         )
-
-        tree = ast.parse(expression, mode="eval")
-        result = calculate(tree)
-
+        result = calculate(ast.parse(expression, mode="eval"))
         if isinstance(result, float) and result.is_integer():
             result = int(result)
-
         return f"🧮 QEVORA kalkulyatori\n\nNatija: {result}"
-
     except ZeroDivisionError:
         return "Nolga bo'lish mumkin emas."
     except Exception:
         return None
 
+# ---------------- TRANSLATOR ----------------
+
+LANGUAGES = {"uz", "en", "ru", "tr"}
+
 async def translate_text(source, target, text):
     if len(text.encode("utf-8")) > 500:
-        return "Matn juda uzun. Iltimos, qisqaroq matn yuboring."
-
-    url = "https://api.mymemory.translated.net/get"
+        return "Matn juda uzun. 500 baytdan qisqa matn yuboring."
 
     try:
         async with httpx.AsyncClient(timeout=20) as client:
             response = await client.get(
-                url,
-                params={
-                    "q": text,
-                    "langpair": f"{source}|{target}"
-                }
+                "https://api.mymemory.translated.net/get",
+                params={"q": text, "langpair": f"{source}|{target}"}
             )
             response.raise_for_status()
             data = response.json()
@@ -108,56 +135,264 @@ async def translate_text(source, target, text):
         if data.get("responseStatus") != 200:
             return "Tarjima xizmati hozir javob bermayapti."
 
-        translated = data.get("responseData", {}).get("translatedText")
-
-        if not translated:
-            return "Tarjima topilmadi."
-
-        return f"🌍 QEVORA TARJIMONI\n\n{translated}"
-
+        result = data.get("responseData", {}).get("translatedText")
+        return f"🌍 QEVORA TARJIMONI\n\n{result}" if result else "Tarjima topilmadi."
     except Exception:
-        return "Tarjima xizmatiga ulanib bo'lmadi. Keyinroq urinib ko'ring."
+        log.exception("Tarjima xatosi")
+        return "Tarjima xizmatiga ulanib bo'lmadi."
+
+# ---------------- AI CHAT ----------------
+
+async def ai_reply(message):
+    if not AI_API_KEY or not AI_API_URL or not AI_MODEL:
+        return (
+            "💬 QEVORA AI suhbat bo'limi tayyor!\n\n"
+            "Haqiqiy AI javoblari uchun AI xizmatining API sozlamalari "
+            "keyinchalik ulanishi kerak."
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=45) as client:
+            response = await client.post(
+                AI_API_URL,
+                headers={
+                    "Authorization": f"Bearer {AI_API_KEY}",
+                    "Content-Type": "application/json"
+                },
+                json={
+                    "model": AI_MODEL,
+                    "messages": [{"role": "user", "content": message}]
+                }
+            )
+            response.raise_for_status()
+            data = response.json()
+        return data["choices"][0]["message"]["content"]
+    except Exception:
+        log.exception("AI API xatosi")
+        return "AI xizmatiga ulanishda xatolik yuz berdi."
+
+# ---------------- TELEGRAM ----------------
 
 async def send_message(chat_id, text):
     if not BOT_TOKEN:
         return
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            await client.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                json={"chat_id": chat_id, "text": text}
+            )
+    except Exception:
+        log.exception("Telegram xabar yuborish xatosi")
 
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-
-    async with httpx.AsyncClient(timeout=20) as client:
-        await client.post(
-            url,
-            json={"chat_id": chat_id, "text": text}
-        )
-
-@app.on_event("startup")
-async def setup_webhook():
+async def set_webhook():
     if not BOT_TOKEN or not WEBHOOK_SECRET:
-        print("Telegram sozlamalari to'liq emas")
+        log.warning("Telegram sozlamalari to'liq emas")
         return
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.post(
+                f"https://api.telegram.org/bot{BOT_TOKEN}/setWebhook",
+                json={
+                    "url": WEBHOOK_URL,
+                    "secret_token": WEBHOOK_SECRET
+                }
+            )
+            log.info("Webhook javobi: %s", response.text)
+    except Exception:
+        log.exception("Webhook sozlash xatosi")
 
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/setWebhook"
+# ---------------- REMINDER WORKER ----------------
 
-    async with httpx.AsyncClient(timeout=20) as client:
-        response = await client.post(
-            url,
-            json={
-                "url": WEBHOOK_URL,
-                "secret_token": WEBHOOK_SECRET
-            }
-        )
-        print("Webhook:", response.json())
+async def reminder_worker():
+    while True:
+        try:
+            now = int(time.time())
+            with db() as conn:
+                rows = conn.execute(
+                    """SELECT * FROM reminders
+                    WHERE sent=0 AND due_at<=?""", (now,)
+                ).fetchall()
+
+                for row in rows:
+                    await send_message(
+                        row["chat_id"],
+                        "🔔 QEVORA ESLATMASI\n\n" + row["body"]
+                    )
+                    conn.execute(
+                        "UPDATE reminders SET sent=1 WHERE id=?",
+                        (row["id"],)
+                    )
+        except Exception:
+            log.exception("Eslatma tekshirish xatosi")
+        await asyncio.sleep(20)
+
+@asynccontextmanager
+async def lifespan(app):
+    init_db()
+    worker = asyncio.create_task(reminder_worker())
+    await set_webhook()
+    yield
+    worker.cancel()
+    try:
+        await worker
+    except asyncio.CancelledError:
+        pass
+
+app = FastAPI(title="QEVORA API", version="2.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://qevora-ai.github.io",
+        "https://qevora-ai.github.io/qevora-app"
+    ],
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["*"],
+)
+
+# ---------------- REQUEST MODELS ----------------
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+class UserText(BaseModel):
+    user_id: int
+    text: str = Field(min_length=1, max_length=2000)
+
+class ReminderRequest(BaseModel):
+    user_id: int
+    chat_id: int
+    text: str = Field(min_length=1, max_length=1000)
+    due_at: int
+
+class TranslateRequest(BaseModel):
+    source: str
+    target: str
+    text: str = Field(min_length=1, max_length=500)
+
+# ---------------- API ----------------
 
 @app.get("/")
 def home():
-    return {"status": "QEVORA server ishlayapti"}
+    return {"status": "QEVORA 2.0 ishlayapti"}
+
+@app.get("/health")
+def health():
+    return {"ok": True, "version": "2.0"}
 
 @app.post("/chat")
-def chat(data: ChatRequest):
+async def chat(data: ChatRequest):
     result = calculator(data.message)
+    if result:
+        return {"reply": result}
+    return {"reply": await ai_reply(data.message)}
+
+@app.post("/translate")
+async def translate_api(data: TranslateRequest):
+    if data.source not in LANGUAGES or data.target not in LANGUAGES:
+        raise HTTPException(400, "Til kodi noto'g'ri")
+    if data.source == data.target:
+        raise HTTPException(400, "Ikki xil til tanlang")
     return {
-        "reply": result or "QEVORA xabaringizni qabul qildi."
+        "reply": await translate_text(
+            data.source, data.target, data.text
+        )
     }
+
+@app.post("/tasks")
+def add_task(data: UserText):
+    with db() as conn:
+        cur = conn.execute(
+            "INSERT INTO tasks(user_id,title,created_at) VALUES(?,?,?)",
+            (data.user_id, data.text, int(time.time()))
+        )
+        return {"ok": True, "id": cur.lastrowid}
+
+@app.get("/tasks/{user_id}")
+def get_tasks(user_id: int):
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT id,title,done FROM tasks WHERE user_id=? ORDER BY id DESC",
+            (user_id,)
+        ).fetchall()
+    return {"tasks": [dict(row) for row in rows]}
+
+@app.post("/tasks/{task_id}/done")
+def finish_task(task_id: int, user_id: int):
+    with db() as conn:
+        cur = conn.execute(
+            "UPDATE tasks SET done=1 WHERE id=? AND user_id=?",
+            (task_id, user_id)
+        )
+    if cur.rowcount == 0:
+        raise HTTPException(404, "Reja topilmadi")
+    return {"ok": True}
+
+@app.post("/notes")
+def add_note(data: UserText):
+    with db() as conn:
+        cur = conn.execute(
+            "INSERT INTO notes(user_id,body,created_at) VALUES(?,?,?)",
+            (data.user_id, data.text, int(time.time()))
+        )
+        return {"ok": True, "id": cur.lastrowid}
+
+@app.get("/notes/{user_id}")
+def get_notes(user_id: int):
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT id,body,created_at FROM notes WHERE user_id=? ORDER BY id DESC",
+            (user_id,)
+        ).fetchall()
+    return {"notes": [dict(row) for row in rows]}
+
+@app.delete("/notes/{note_id}")
+def delete_note(note_id: int, user_id: int):
+    with db() as conn:
+        cur = conn.execute(
+            "DELETE FROM notes WHERE id=? AND user_id=?",
+            (note_id, user_id)
+        )
+    if cur.rowcount == 0:
+        raise HTTPException(404, "Yozuv topilmadi")
+    return {"ok": True}
+
+@app.post("/reminders")
+def add_reminder(data: ReminderRequest):
+    if data.due_at <= int(time.time()):
+        raise HTTPException(400, "Eslatma vaqti kelajakda bo'lishi kerak")
+    with db() as conn:
+        cur = conn.execute(
+            """INSERT INTO reminders
+            (user_id,chat_id,body,due_at) VALUES(?,?,?,?)""",
+            (data.user_id, data.chat_id, data.text, data.due_at)
+        )
+    return {"ok": True, "id": cur.lastrowid}
+
+@app.get("/reminders/{user_id}")
+def get_reminders(user_id: int):
+    with db() as conn:
+        rows = conn.execute(
+            """SELECT id,body,due_at,sent FROM reminders
+            WHERE user_id=? ORDER BY due_at""", (user_id,)
+        ).fetchall()
+    return {"reminders": [dict(row) for row in rows]}
+
+# ---------------- TELEGRAM COMMANDS ----------------
+
+HELP_TEXT = (
+    "✨ QEVORA 2.0\n\n"
+    "🧮 Hisoblash: 125 × 8\n"
+    "🌍 Tarjima: /tr uz en Salom\n"
+    "💬 AI: /ai Savolingiz\n"
+    "📅 Reja qo'shish: /task Dars qilish\n"
+    "📋 Rejalar: /tasks\n"
+    "📝 Yozuv: /note Bugungi fikrim\n"
+    "📖 Yozuvlar: /notes\n"
+    "🔔 Eslatma: /remind 2026-12-20 18:30 Dars qilish\n\n"
+    "Til kodlari: uz, en, ru, tr"
+)
 
 @app.post("/telegram/webhook")
 async def telegram_webhook(
@@ -167,71 +402,113 @@ async def telegram_webhook(
         alias="X-Telegram-Bot-Api-Secret-Token"
     )
 ):
-    if not WEBHOOK_SECRET or secret != WEBHOOK_SECRET:
-        raise HTTPException(status_code=403, detail="Forbidden")
+    if not WEBHOOK_SECRET or not hmac.compare_digest(secret, WEBHOOK_SECRET):
+        raise HTTPException(403, "Forbidden")
 
     update = await request.json()
     message = update.get("message", {})
     chat = message.get("chat", {})
     chat_id = chat.get("id")
+    user_id = message.get("from", {}).get("id")
     text = message.get("text", "").strip()
 
-    if not chat_id or not text:
+    if not chat_id or not user_id or not text:
         return {"ok": True}
 
-    if text == "/start":
-        reply = (
-            "Assalomu alaykum! QEVORA'ga xush kelibsiz! ✨\n\n"
-            "🧮 Hisoblash: 125 × 8\n"
-            "🌍 Tarjima: /tr uz en Salom\n\n"
-            "Til kodlari: uz, en, ru, tr"
-        )
+    if text in ("/start", "/help"):
+        reply = HELP_TEXT
 
-    elif text == "/help":
-        reply = (
-            "QEVORA YORDAM\n\n"
-            "🧮 Misol: 125 × 8\n"
-            "🌍 Tarjima: /tr uz en Salom\n\n"
-            "uz — O'zbek\n"
-            "en — Ingliz\n"
-            "ru — Rus\n"
-            "tr — Turk"
-        )
-
-    elif text.startswith(("/tr ", "/translate ")):
+    elif text.startswith("/tr ") or text.startswith("/translate "):
         parts = text.split(maxsplit=3)
-
-        if len(parts) < 4:
-            reply = (
-                "Tarjima shakli:\n"
-                "/tr uz en Salom dunyo\n\n"
-                "Birinchi til — matn tili.\n"
-                "Ikkinchi til — tarjima tili."
-            )
+        if len(parts) != 4:
+            reply = "Shakli: /tr uz en Salom dunyo"
+        elif parts[1] not in LANGUAGES or parts[2] not in LANGUAGES:
+            reply = "Til kodlari: uz, en, ru, tr"
+        elif parts[1] == parts[2]:
+            reply = "Ikki xil til tanlang."
         else:
-            source = parts[1].lower()
-            target = parts[2].lower()
-            translation_text = parts[3]
+            reply = await translate_text(parts[1], parts[2], parts[3])
 
-            allowed = {"uz", "en", "ru", "tr"}
+    elif text.startswith("/ai "):
+        reply = await ai_reply(text[4:].strip())
 
-            if source not in allowed or target not in allowed:
-                reply = "Til kodlari: uz, en, ru, tr"
-            elif source == target:
-                reply = "Tarjima uchun ikki xil til tanlang."
-            else:
-                reply = await translate_text(
-                    source, target, translation_text
+    elif text.startswith("/task "):
+        title = text[6:].strip()
+        if not title:
+            reply = "Reja matnini yozing: /task Kitob o'qish"
+        else:
+            with db() as conn:
+                cur = conn.execute(
+                    "INSERT INTO tasks(user_id,title,created_at) VALUES(?,?,?)",
+                    (user_id, title, int(time.time()))
                 )
+            reply = f"📅 Reja saqlandi! ID: {cur.lastrowid}"
+
+    elif text == "/tasks":
+        with db() as conn:
+            rows = conn.execute(
+                "SELECT id,title,done FROM tasks WHERE user_id=? ORDER BY id DESC",
+                (user_id,)
+            ).fetchall()
+        reply = "📅 KUN TARTIBI\n\n" + (
+            "\n".join(
+                f"{'✅' if r['done'] else '▫️'} {r['id']}. {r['title']}"
+                for r in rows
+            ) if rows else "Hozircha rejalar yo'q."
+        )
+
+    elif text.startswith("/note "):
+        body = text[6:].strip()
+        with db() as conn:
+            cur = conn.execute(
+                "INSERT INTO notes(user_id,body,created_at) VALUES(?,?,?)",
+                (user_id, body, int(time.time()))
+            )
+        reply = f"📝 Yozuvingiz saqlandi! ID: {cur.lastrowid}"
+
+    elif text == "/notes":
+        with db() as conn:
+            rows = conn.execute(
+                "SELECT id,body FROM notes WHERE user_id=? ORDER BY id DESC LIMIT 20",
+                (user_id,)
+            ).fetchall()
+        reply = "📝 YOZUVLAR DAFTARI\n\n" + (
+            "\n\n".join(f"{r['id']}. {r['body']}" for r in rows)
+            if rows else "Hozircha yozuvlar yo'q."
+        )
+
+    elif text.startswith("/remind "):
+        parts = text.split(maxsplit=3)
+        try:
+            if len(parts) != 4:
+                raise ValueError()
+            from datetime import datetime
+            due = int(datetime.strptime(
+                parts[1] + " " + parts[2], "%Y-%m-%d %H:%M"
+            ).timestamp())
+            if due <= int(time.time()):
+                reply = "Kelajakdagi sana va vaqtni kiriting."
+            else:
+                with db() as conn:
+                    cur = conn.execute(
+                        """INSERT INTO reminders
+                        (user_id,chat_id,body,due_at)
+                        VALUES(?,?,?,?)""",
+                        (user_id, chat_id, parts[3], due)
+                    )
+                reply = f"🔔 Eslatma saqlandi! ID: {cur.lastrowid}"
+        except ValueError:
+            reply = (
+                "Eslatma shakli:\n"
+                "/remind 2026-12-20 18:30 Dars qilish"
+            )
 
     else:
         reply = calculator(text)
-
         if reply is None:
             reply = (
-                "QEVORA xabaringizni oldi! ✨\n\n"
-                "🧮 Hisoblash: 125 × 8\n"
-                "🌍 Tarjima: /tr uz en Salom"
+                "Xabaringizni oldim! ✨\n\n"
+                "Buyruqlar ro'yxati: /help"
             )
 
     await send_message(chat_id, reply)
