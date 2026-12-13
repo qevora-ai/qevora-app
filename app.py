@@ -118,6 +118,7 @@ def calculator(message):
 
 # ---------------- TRANSLATOR ----------------
 
+
 LANGUAGES = {"uz", "en", "ru", "tr"}
 
 async def translate_text(source, target, text):
@@ -127,9 +128,15 @@ async def translate_text(source, target, text):
     if source not in LANGUAGES or target not in LANGUAGES:
         return "Til kodi noto'g'ri."
 
-    # 1. MyMemory
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
+    if source == target:
+        return f"🌍 QEVORA TARJIMONI\n\n{text}"
+
+    timeout = httpx.Timeout(8.0, connect=3.0)
+
+    async with httpx.AsyncClient(timeout=timeout) as client:
+
+        # 1. MyMemory
+        try:
             response = await client.get(
                 "https://api.mymemory.translated.net/get",
                 params={
@@ -140,17 +147,19 @@ async def translate_text(source, target, text):
             response.raise_for_status()
             data = response.json()
 
-        if data.get("responseStatus") == 200:
-            result = data.get("responseData", {}).get("translatedText")
-            if result:
-                return f"🌍 QEVORA TARJIMONI\n\n{result}"
+            if data.get("responseStatus") == 200:
+                result = data.get(
+                    "responseData", {}
+                ).get("translatedText")
 
-    except Exception:
-        log.exception("MyMemory tarjima xatosi")
+                if result:
+                    return f"🌍 QEVORA TARJIMONI\n\n{result}"
 
-    # 2. Zaxira xizmat
-    try:
-        async with httpx.AsyncClient(timeout=20) as client:
+        except Exception:
+            log.warning("MyMemory ishlamadi, zaxira tarjimonga o'tilmoqda.")
+
+        # 2. Google zaxira tarjimoni
+        try:
             response = await client.get(
                 "https://translate.googleapis.com/translate_a/single",
                 params={
@@ -164,17 +173,18 @@ async def translate_text(source, target, text):
             response.raise_for_status()
             data = response.json()
 
-        result = "".join(
-            part[0] for part in data[0] if part[0]
-        )
+            result = "".join(
+                part[0] for part in data[0] if part[0]
+            )
 
-        if result:
-            return f"🌍 QEVORA TARJIMONI\n\n{result}"
+            if result:
+                return f"🌍 QEVORA TARJIMONI\n\n{result}"
 
-    except Exception:
-        log.exception("Zaxira tarjima xatosi")
+        except Exception:
+            log.exception("Google tarjima xatosi")
 
     return "Tarjima xizmatlari hozir ishlamayapti. Keyinroq urinib ko'ring."
+
 
 # ---------------- AI CHAT ----------------
 
