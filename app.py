@@ -177,6 +177,8 @@ async def translate_text(source, target, text):
 
 # ---------------- AI CHAT ----------------
 
+import asyncio
+
 async def ai_reply(message):
     if not AI_API_KEY:
         return "Gemini API kaliti sozlanmagan."
@@ -188,46 +190,54 @@ async def ai_reply(message):
         f"v1beta/models/{model}:generateContent"
     )
 
-    try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            response = await client.post(
-                url,
-                headers={
-                    "x-goog-api-key": AI_API_KEY,
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "contents": [{
-                        "parts": [{
-                            "text": message
+    for attempt in range(3):
+        try:
+            async with httpx.AsyncClient(timeout=60) as client:
+                response = await client.post(
+                    url,
+                    headers={
+                        "x-goog-api-key": AI_API_KEY,
+                        "Content-Type": "application/json"
+                    },
+                    json={
+                        "contents": [{
+                            "parts": [{"text": message}]
                         }]
-                    }]
-                }
-            )
+                    }
+                )
 
-            response.raise_for_status()
-            data = response.json()
+                response.raise_for_status()
+                data = response.json()
 
-        candidates = data.get("candidates", [])
+            candidates = data.get("candidates", [])
 
-        if not candidates:
-            return "AI hozir javob bera olmadi. Qayta urinib ko'ring."
+            if not candidates:
+                return "AI hozir javob bera olmadi. Qayta urinib ko'ring."
 
-        parts = candidates[0].get("content", {}).get("parts", [])
+            parts = candidates[0].get("content", {}).get("parts", [])
 
-        answer = "".join(
-            part.get("text", "") for part in parts
-        ).strip()
+            answer = "".join(
+                part.get("text", "") for part in parts
+            ).strip()
 
-        return answer or "AI javobi bo'sh qaytdi."
+            return answer or "AI javobi bo'sh qaytdi."
 
-    except httpx.HTTPStatusError as e:
-        log.error("Gemini API HTTP xatosi: %s", e.response.status_code)
-        return "Gemini AI xizmatida xatolik. Keyinroq urinib ko'ring."
+        except httpx.HTTPStatusError as e:
+            status = e.response.status_code
 
-    except Exception:
-        log.exception("Gemini AI xatosi")
-        return "AI xizmatiga ulanishda xatolik yuz berdi."
+            if status in (503, 502, 504, 429) and attempt < 2:
+                log.warning("Gemini %s xatosi. Qayta urinilmoqda...", status)
+                await asyncio.sleep(2 ** attempt)
+                continue
+
+            log.error("Gemini API HTTP xatosi: %s", status)
+            return "Gemini AI xizmatida vaqtinchalik xatolik. Keyinroq urinib ko'ring."
+
+        except Exception:
+            log.exception("Gemini AI xatosi")
+            return "AI xizmatiga ulanishda xatolik yuz berdi."
+
+    return "AI hozir javob bera olmadi. Keyinroq urinib ko'ring."
 
 # ---------------- TELEGRAM ----------------
 
