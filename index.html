@@ -5,34 +5,38 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QEVORA — Your Everyday AI</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0b0b16;color:white;font-family:Arial,sans-serif}
-main{max-width:520px;margin:auto;padding:24px 18px}
-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:45px}
+main{max-width:520px;margin:auto;padding:22px 17px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:30px}
 .logo{font-size:27px;font-weight:bold;letter-spacing:2px}
-.badge{background:#123c32;color:#71edb1;padding:9px 13px;border-radius:25px}
-.hero{text-align:center;margin-bottom:35px}
-.orb{margin:auto auto 20px;width:85px;height:85px;border-radius:50%;background:#304a82;display:grid;place-items:center;font-size:48px;box-shadow:0 0 35px #8055ff66}
-h1{font-size:32px;line-height:1.2}
-.sub{color:#aab2ca}
-.actions{display:grid;gap:13px}
-button{cursor:pointer}
-.action{background:#202d48;color:white;border:0;border-radius:17px;padding:21px;text-align:left;font-size:18px}
-.action span{color:#b7caff;margin-right:13px}
-#page{margin-top:25px}
-.back{background:#29334e;color:white;border:0;padding:12px 18px;border-radius:12px}
-input{width:100%;padding:16px;border-radius:12px;background:#171c30;color:white;border:1px solid #455071;margin-top:15px;font-size:16px}
-.send{width:100%;padding:16px;margin-top:12px;border:0;border-radius:12px;background:#7655e9;color:white;font-size:16px}
-#reply{background:#171c30;padding:15px;border-radius:12px;white-space:pre-wrap;line-height:1.5}
-footer{text-align:center;color:#777f9a;margin-top:35px;font-size:12px}
+.badge{background:#123c32;color:#71edb1;padding:9px 12px;border-radius:25px;font-size:12px}
+.hero{text-align:center;margin-bottom:27px}
+.orb{margin:auto auto 17px;width:78px;height:78px;border-radius:50%;background:#304a82;display:grid;place-items:center;font-size:43px;box-shadow:0 0 35px #8055ff66}
+h1{font-size:28px;line-height:1.2}
+.sub{color:#aab2ca;line-height:1.5}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.action{background:#202d48;color:white;border:1px solid #344260;border-radius:16px;padding:19px 12px;text-align:left;font-size:15px;min-height:85px}
+.action span{display:block;font-size:24px;margin-bottom:10px}
+.action:active,.send:active{opacity:.75}
+#page{margin-top:20px}
+.back{background:#29334e;color:white;border:0;padding:12px 17px;border-radius:12px}
+input,select,textarea{width:100%;padding:15px;border-radius:12px;background:#171c30;color:white;border:1px solid #455071;margin-top:12px;font-size:16px}
+textarea{min-height:100px;resize:vertical}
+.send{width:100%;padding:15px;margin-top:12px;border:0;border-radius:12px;background:#7655e9;color:white;font-size:16px}
+#reply{background:#171c30;padding:15px;border-radius:12px;white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}
+.item{background:#171c30;padding:14px;border-radius:12px;margin-top:10px;line-height:1.5}
+footer{text-align:center;color:#777f9a;margin-top:30px;font-size:12px}
+.hidden{display:none!important}
 </style>
 </head>
 <body>
 <main>
 <header>
 <div class="logo">QEVORA</div>
-<div class="badge">✦ AI Assistant</div>
+<div class="badge">✦ YOUR AI</div>
 </header>
 
 <section id="home">
@@ -41,83 +45,215 @@ footer{text-align:center;color:#777f9a;margin-top:35px;font-size:12px}
 <h1>Bugun sizga qanday yordam beray?</h1>
 <p class="sub">Your day. Your assistant. Your QEVORA.</p>
 </div>
+
 <div class="actions">
-<button class="action" onclick="show('Savol berish')"><span>◉</span> Savol berish　›</button>
-<button class="action" onclick="show('Kun tartibim')"><span>▦</span> Kun tartibim　›</button>
-<button class="action" onclick="show('Tarjima')"><span>文</span> Tarjima　›</button>
-<button class="action" onclick="show('Hisob-kitob')"><span>▣</span> Hisob-kitob　›</button>
-<button class="action" onclick="show('Eslatmalar')"><span>▤</span> Eslatmalar　›</button>
+<button class="action" onclick="show('chat')"><span>💬</span>AI suhbat</button>
+<button class="action" onclick="show('translate')"><span>🌍</span>Tarjimon</button>
+<button class="action" onclick="show('calculator')"><span>🧮</span>Kalkulyator</button>
+<button class="action" onclick="show('tasks')"><span>📅</span>Kun tartibim</button>
+<button class="action" onclick="show('reminders')"><span>🔔</span>Eslatmalar</button>
+<button class="action" onclick="show('notes')"><span>📝</span>Yozuvlar daftari</button>
 </div>
 </section>
 
-<section id="page" hidden>
+<section id="page" class="hidden">
 <button class="back" onclick="goHome()">← Bosh sahifa</button>
 <h2 id="heading"></h2>
-<p class="sub" id="description">QEVORA yordam berishga tayyor.</p>
-<input id="entry" placeholder="Bu yerga yozing...">
-<button class="send" id="send" onclick="sendMessage()">Yuborish</button>
-<p id="reply" hidden></p>
+<p class="sub" id="description"></p>
+<div id="controls"></div>
+<div id="reply" class="hidden"></div>
+<div id="list"></div>
 </section>
 
 <footer>QEVORA · YOUR EVERYDAY AI</footer>
 </main>
 
 <script>
-const API_URL = "https://qevora-api.onrender.com";
+const API_URL="https://qevora-api.onrender.com";
+const tg=window.Telegram?.WebApp;
+tg?.ready();
+tg?.expand();
+
+let current="";
+
+function userId(){
+ return tg?.initDataUnsafe?.user?.id || null;
+}
 
 function show(name){
- document.getElementById('home').hidden=true;
- document.getElementById('page').hidden=false;
- document.getElementById('heading').textContent=name;
+ current=name;
+ document.getElementById("home").classList.add("hidden");
+ document.getElementById("page").classList.remove("hidden");
+ document.getElementById("heading").textContent={
+ chat:"💬 AI suhbat",
+ translate:"🌍 Tarjimon",
+ calculator:"🧮 Kalkulyator",
+ tasks:"📅 Kun tartibi",
+ reminders:"🔔 Eslatmalar",
+ notes:"📝 Yozuvlar daftari"
+ }[name];
 
- const isChat = name === 'Savol berish';
- document.getElementById('entry').placeholder =
-   isChat ? 'Savolingizni yozing...' : 'Bu yerga yozing...';
- document.getElementById('send').hidden = !isChat;
- document.getElementById('reply').hidden = true;
- document.getElementById('description').textContent =
-   isChat ? 'QEVORA AI bilan suhbat' : 'Bu xizmat tez orada ishga tushadi.';
+ document.getElementById("reply").classList.add("hidden");
+ document.getElementById("list").innerHTML="";
+ const c=document.getElementById("controls");
+
+ if(name==="chat"){
+ c.innerHTML='<p class="sub">QEVORA AI bilan suhbat.</p><textarea id="message" placeholder="Savolingizni yozing..."></textarea><button class="send" onclick="chat()">Yuborish</button>';
+ }else if(name==="translate"){
+ c.innerHTML='<select id="source"><option value="uz">O‘zbek</option><option value="en">English</option><option value="ru">Русский</option><option value="tr">Türkçe</option></select><select id="target"><option value="en">English</option><option value="uz">O‘zbek</option><option value="ru">Русский</option><option value="tr">Türkçe</option></select><textarea id="message" placeholder="Tarjima qilinadigan matn..."></textarea><button class="send" onclick="translate()">Tarjima qilish</button>';
+ }else if(name==="calculator"){
+ c.innerHTML='<input id="message" placeholder="Masalan: 125 × 8"><button class="send" onclick="calculate()">Hisoblash</button>';
+ }else if(name==="tasks"){
+ c.innerHTML='<input id="message" placeholder="Yangi rejangiz..."><button class="send" onclick="addTask()">Reja saqlash</button><button class="send" onclick="loadTasks()">Rejalarimni ko‘rish</button>';
+ loadTasks();
+ }else if(name==="notes"){
+ c.innerHTML='<textarea id="message" placeholder="Yozuvingiz..."></textarea><button class="send" onclick="addNote()">Saqlash</button><button class="send" onclick="loadNotes()">Yozuvlarimni ko‘rish</button>';
+ loadNotes();
+ }else if(name==="reminders"){
+ c.innerHTML='<input id="message" placeholder="Eslatma matni"><input id="date" type="datetime-local"><button class="send" onclick="addReminder()">Eslatma qo‘shish</button><button class="send" onclick="loadReminders()">Eslatmalarim</button>';
+ loadReminders();
+ }
 }
 
 function goHome(){
- document.getElementById('home').hidden=false;
- document.getElementById('page').hidden=true;
+ document.getElementById("home").classList.remove("hidden");
+ document.getElementById("page").classList.add("hidden");
 }
 
-async function sendMessage(){
- const input=document.getElementById('entry');
- const reply=document.getElementById('reply');
- const button=document.getElementById('send');
- const message=input.value.trim();
+function output(text){
+ const r=document.getElementById("reply");
+ r.textContent=text;
+ r.classList.remove("hidden");
+}
 
- if(!message){
-  reply.textContent='Iltimos, avval savolingizni yozing.';
-  reply.hidden=false;
-  return;
+function requireUser(){
+ const id=userId();
+ if(!id){
+ output("Mini App'ni Telegram ichidan oching. Hozircha shaxsiy ma'lumotlar uchun Telegram tasdiqlovi kerak.");
+ return null;
  }
+ return id;
+}
 
- button.disabled=true;
- button.textContent='Yuborilmoqda...';
- reply.hidden=false;
- reply.textContent='QEVORA javob tayyorlamoqda...';
+async function api(path,method="GET",data=null){
+ const id=requireUser();
+ if(!id) throw new Error("Telegram foydalanuvchisi aniqlanmadi.");
+ const options={
+ method,
+ headers:{
+ "Content-Type":"application/json",
+ "X-Telegram-Init-Data":tg.initData
+ }
+ };
+ if(data) options.body=JSON.stringify({...data,user_id:id});
+ const response=await fetch(API_URL+path,options);
+ const result=await response.json();
+ if(!response.ok) throw new Error(result.detail||"Server xatosi");
+ return result;
+}
 
+async function chat(){
  try{
-  const response=await fetch(API_URL+'/chat',{
-   method:'POST',
-   headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({message:message})
-  });
+ const message=document.getElementById("message").value.trim();
+ if(!message)return output("Savolingizni yozing.");
+ const r=await fetch(API_URL+"/chat",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({message})
+ });
+ const d=await r.json();
+ output(d.reply||"Javob topilmadi.");
+ }catch(e){output("Ulanish xatosi: "+e.message);}
+}
 
-  if(!response.ok) throw new Error('Server xatosi: '+response.status);
+async function translate(){
+ try{
+ const result=await api("/translate","POST",{
+ source:document.getElementById("source").value,
+ target:document.getElementById("target").value,
+ text:document.getElementById("message").value
+ });
+ output(result.reply);
+ }catch(e){output("Tarjima xatosi: "+e.message);}
+}
 
-  const data=await response.json();
-  reply.textContent=data.reply || 'Javob topilmadi.';
- }catch(error){
-  reply.textContent='Ulanishda xatolik yuz berdi. Birozdan keyin qayta urinib ko‘ring.';
- }finally{
-  button.disabled=false;
-  button.textContent='Yuborish';
- }
+async function calculate(){
+ try{
+ const message=document.getElementById("message").value;
+ const r=await fetch(API_URL+"/chat",{
+ method:"POST",
+ headers:{"Content-Type":"application/json"},
+ body:JSON.stringify({message})
+ });
+ const d=await r.json();
+ output(d.reply);
+ }catch(e){output("Hisoblash xatosi: "+e.message);}
+}
+
+async function addTask(){
+ try{
+ const text=document.getElementById("message").value.trim();
+ if(!text)return output("Reja yozing.");
+ await api("/tasks","POST",{text});
+ output("✅ Reja saqlandi!");
+ loadTasks();
+ }catch(e){output(e.message);}
+}
+
+async function loadTasks(){
+ try{
+ const id=requireUser();if(!id)return;
+ const d=await api("/tasks/"+id);
+ document.getElementById("list").innerHTML=
+ d.tasks.map(t=>'<div class="item">'+(t.done?"✅":"▫️")+" "+escapeHTML(t.title)+'</div>').join("")||"Rejalar yo‘q.";
+ }catch(e){output(e.message);}
+}
+
+async function addNote(){
+ try{
+ const text=document.getElementById("message").value.trim();
+ if(!text)return output("Yozuv kiriting.");
+ await api("/notes","POST",{text});
+ output("📝 Yozuv saqlandi!");
+ loadNotes();
+ }catch(e){output(e.message);}
+}
+
+async function loadNotes(){
+ try{
+ const id=requireUser();if(!id)return;
+ const d=await api("/notes/"+id);
+ document.getElementById("list").innerHTML=
+ d.notes.map(n=>'<div class="item">'+escapeHTML(n.body)+'</div>').join("")||"Yozuvlar yo‘q.";
+ }catch(e){output(e.message);}
+}
+
+async function addReminder(){
+ try{
+ const text=document.getElementById("message").value.trim();
+ const date=document.getElementById("date").value;
+ if(!text||!date)return output("Matn va vaqtni kiriting.");
+ const due=Math.floor(new Date(date).getTime()/1000);
+ const id=requireUser();if(!id)return;
+ await api("/reminders","POST",{user_id:id,chat_id:id,text,due_at:due});
+ output("🔔 Eslatma saqlandi!");
+ loadReminders();
+ }catch(e){output(e.message);}
+}
+
+async function loadReminders(){
+ try{
+ const id=requireUser();if(!id)return;
+ const d=await api("/reminders/"+id);
+ document.getElementById("list").innerHTML=
+ d.reminders.map(n=>'<div class="item">'+escapeHTML(n.body)+'<br>'+new Date(n.due_at*1000).toLocaleString()+'</div>').join("")||"Eslatmalar yo‘q.";
+ }catch(e){output(e.message);}
+}
+
+function escapeHTML(value){
+ return String(value).replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
 }
 </script>
 </body>
