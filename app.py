@@ -123,23 +123,57 @@ async def translate_text(source, target, text):
     if len(text.encode("utf-8")) > 500:
         return "Matn juda uzun. 500 baytdan qisqa matn yuboring."
 
+    if source not in LANGUAGES or target not in LANGUAGES:
+        return "Til kodi noto'g'ri."
+
+    # 1. MyMemory
     try:
-        async with httpx.AsyncClient(timeout=20) as client:
+        async with httpx.AsyncClient(timeout=15) as client:
             response = await client.get(
                 "https://api.mymemory.translated.net/get",
-                params={"q": text, "langpair": f"{source}|{target}"}
+                params={
+                    "q": text,
+                    "langpair": f"{source}|{target}"
+                }
             )
             response.raise_for_status()
             data = response.json()
 
-        if data.get("responseStatus") != 200:
-            return "Tarjima xizmati hozir javob bermayapti."
+        if data.get("responseStatus") == 200:
+            result = data.get("responseData", {}).get("translatedText")
+            if result:
+                return f"🌍 QEVORA TARJIMONI\n\n{result}"
 
-        result = data.get("responseData", {}).get("translatedText")
-        return f"🌍 QEVORA TARJIMONI\n\n{result}" if result else "Tarjima topilmadi."
     except Exception:
-        log.exception("Tarjima xatosi")
-        return "Tarjima xizmatiga ulanib bo'lmadi."
+        log.exception("MyMemory tarjima xatosi")
+
+    # 2. Zaxira xizmat
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.get(
+                "https://translate.googleapis.com/translate_a/single",
+                params={
+                    "client": "gtx",
+                    "sl": source,
+                    "tl": target,
+                    "dt": "t",
+                    "q": text
+                }
+            )
+            response.raise_for_status()
+            data = response.json()
+
+        result = "".join(
+            part[0] for part in data[0] if part[0]
+        )
+
+        if result:
+            return f"🌍 QEVORA TARJIMONI\n\n{result}"
+
+    except Exception:
+        log.exception("Zaxira tarjima xatosi")
+
+    return "Tarjima xizmatlari hozir ishlamayapti. Keyinroq urinib ko'ring."
 
 # ---------------- AI CHAT ----------------
 
