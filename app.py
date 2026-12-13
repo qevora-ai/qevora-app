@@ -1,5 +1,7 @@
 
 import os
+import ast
+import operator
 import httpx
 
 from fastapi import FastAPI, Request, HTTPException, Header
@@ -22,7 +24,55 @@ app.add_middleware(
 class ChatRequest(BaseModel):
     message: str
 
-async def send_message(chat_id: int, text: str):
+OPERATORS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+}
+
+def calculate(node):
+    if isinstance(node, ast.Expression):
+        return calculate(node.body)
+
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return node.value
+
+    if isinstance(node, ast.BinOp) and type(node.op) in OPERATORS:
+        left = calculate(node.left)
+        right = calculate(node.right)
+
+        if isinstance(node.op, ast.Pow) and abs(right) > 10:
+            raise ValueError("Daraja juda katta")
+
+        result = OPERATORS[type(node.op)](left, right)
+
+        if abs(result) > 10**15:
+            raise ValueError("Natija juda katta")
+
+        return result
+
+    if isinstance(node, ast.UnaryOp) and type(node.op) in OPERATORS:
+        return OPERATORS[type(node.op)](calculate(node.operand))
+
+    raise ValueError("Noto'g'ri matematik ifoda")
+
+def calculator(message):
+    try:
+        expression = message.strip().replace(",", ".")
+        tree = ast.parse(expression, mode="eval")
+        result = calculate(tree)
+        return f"🧮 QEVORA kalkulyatori\n\nNatija: {result}"
+    except ZeroDivisionError:
+        return "Nolga bo'lish mumkin emas."
+    except Exception:
+        return None
+
+async def send_message(chat_id, text):
     if not BOT_TOKEN:
         return
 
@@ -58,8 +108,9 @@ def home():
 
 @app.post("/chat")
 def chat(data: ChatRequest):
+    result = calculator(data.message)
     return {
-        "reply": "QEVORA xabaringizni qabul qildi. AI xizmati ulanmoqda."
+        "reply": result or "QEVORA xabaringizni qabul qildi."
     }
 
 @app.post("/telegram/webhook")
@@ -77,7 +128,7 @@ async def telegram_webhook(
     message = update.get("message", {})
     chat = message.get("chat", {})
     chat_id = chat.get("id")
-    text = message.get("text", "")
+    text = message.get("text", "").strip()
 
     if not chat_id or not text:
         return {"ok": True}
@@ -85,21 +136,24 @@ async def telegram_webhook(
     if text == "/start":
         reply = (
             "Assalomu alaykum! QEVORA'ga xush kelibsiz! ✨\n\n"
-            "Men sizning kundalik AI yordamchingizman.\n"
-            "Savolingizni yozing!"
+            "Men sizning kundalik yordamchingizman.\n"
+            "Hisoblash uchun misol yuboring.\n"
+            "Masalan: 125 * 8"
         )
     elif text == "/help":
         reply = (
             "QEVORA yordam bo'limi\n\n"
             "/start — Bosh sahifa\n"
             "/help — Yordam\n\n"
-            "Tez orada yangi xizmatlar qo'shiladi."
+            "Matematik misol yuborib hisoblang."
         )
     else:
-        reply = (
-            "Xabaringizni oldim! ✨\n"
-            "Hozir QEVORA AI xizmati ulanmoqda."
-        )
+        reply = calculator(text)
+        if reply is None:
+            reply = (
+                "Xabaringizni oldim! ✨\n"
+                "Hozircha matematik misollarni hisoblay olaman."
+            )
 
     await send_message(chat_id, reply)
     return {"ok": True}
