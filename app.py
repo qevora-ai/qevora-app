@@ -178,31 +178,55 @@ async def translate_text(source, target, text):
 # ---------------- AI CHAT ----------------
 
 async def ai_reply(message):
-    if not AI_API_KEY or not AI_API_URL or not AI_MODEL:
-        return (
-            "💬 QEVORA AI suhbat bo'limi tayyor!\n\n"
-            "Haqiqiy AI javoblari uchun AI xizmatining API sozlamalari "
-            "keyinchalik ulanishi kerak."
-        )
+    if not AI_API_KEY:
+        return "Gemini API kaliti sozlanmagan."
+
+    model = AI_MODEL or "gemini-flash-latest"
+
+    url = (
+        f"https://generativelanguage.googleapis.com/"
+        f"v1beta/models/{model}:generateContent"
+    )
 
     try:
-        async with httpx.AsyncClient(timeout=45) as client:
+        async with httpx.AsyncClient(timeout=60) as client:
             response = await client.post(
-                AI_API_URL,
+                url,
                 headers={
-                    "Authorization": f"Bearer {AI_API_KEY}",
+                    "x-goog-api-key": AI_API_KEY,
                     "Content-Type": "application/json"
                 },
                 json={
-                    "model": AI_MODEL,
-                    "messages": [{"role": "user", "content": message}]
+                    "contents": [{
+                        "parts": [{
+                            "text": message
+                        }]
+                    }]
                 }
             )
+
             response.raise_for_status()
             data = response.json()
-        return data["choices"][0]["message"]["content"]
+
+        candidates = data.get("candidates", [])
+
+        if not candidates:
+            return "AI hozir javob bera olmadi. Qayta urinib ko'ring."
+
+        parts = candidates[0].get("content", {}).get("parts", [])
+
+        answer = "".join(
+            part.get("text", "") for part in parts
+        ).strip()
+
+        return answer or "AI javobi bo'sh qaytdi."
+
+    except httpx.HTTPStatusError as e:
+        log.error("Gemini API HTTP xatosi: %s", e.response.status_code)
+        return "Gemini AI xizmatida xatolik. Keyinroq urinib ko'ring."
+
     except Exception:
-        log.exception("AI API xatosi")
+        log.exception("Gemini AI xatosi")
         return "AI xizmatiga ulanishda xatolik yuz berdi."
 
 # ---------------- TELEGRAM ----------------
