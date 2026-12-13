@@ -1,4 +1,5 @@
-
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import os
 import ast
 import operator
@@ -531,6 +532,10 @@ async def telegram_webhook(
 
     elif text.startswith("/remind "):
         parts = text.split(maxsplit=3)
+        due = int(datetime.strptime(
+    parts[1] + " " + parts[2],
+    "%Y-%m-%d %H:%M"
+).replace(tzinfo=ZoneInfo("Asia/Tashkent")).timestamp())
         try:
             if len(parts) != 4:
                 raise ValueError()
